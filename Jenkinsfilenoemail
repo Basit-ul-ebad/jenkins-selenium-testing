@@ -1,9 +1,11 @@
-
 pipeline {
     agent any
 
-    stages {
+    environment {
+        QA_EMAIL = 'basit.ul.ibad@gmail.com'
+    }
 
+    stages {
         stage('Checkout') {
             steps {
                 checkout scm
@@ -12,38 +14,56 @@ pipeline {
 
         stage('Install Dependencies') {
             steps {
-                dir('selenium-project') {
-                    sh '''
-                        python3 -m venv selenium-env
-                        . selenium-env/bin/activate
-                        pip install -r requirements.txt
-                    '''
+                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                    dir('selenium-project') {
+                        sh '''
+                            python3 -m venv selenium-env
+                            . selenium-env/bin/activate
+                            pip install -r requirements.txt
+                        '''
+                    }
                 }
             }
         }
 
         stage('Run Selenium Tests') {
             steps {
-                dir('selenium-project') {
-                    sh '''
-                        . selenium-env/bin/activate
-
-                        # Create reports directory
-                        mkdir -p reports
-
-                        # Execute pytest
-                        pytest -v --junitxml=reports/results.xml test-suite/
-                    '''
+                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                    dir('selenium-project') {
+                        sh '''
+                            . selenium-env/bin/activate
+                            mkdir -p reports
+                            rm -f reports/results.xml
+                            pytest -v --junitxml=reports/results.xml test-suite/
+                        '''
+                    }
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: 'selenium-project/reports/results.xml'
                 }
             }
         }
-    }
 
-    post {
-        always {
-            dir('selenium-project') {
-                junit allowEmptyResults: true,
-                      testResults: 'reports/results.xml'
+        stage('Email Notification') {
+            steps {
+                emailext(
+                    to: env.QA_EMAIL,
+                    subject: "${env.JOB_NAME} #${env.BUILD_NUMBER} - ${currentBuild.currentResult} - ${env.BUILD_URL}",
+                    body: """Hello QA Team,
+
+The pipeline has finished.
+
+Job Name: ${env.JOB_NAME}
+Build Number: ${env.BUILD_NUMBER}
+Build Status: ${currentBuild.currentResult}
+Build URL: ${env.BUILD_URL}
+
+Regards,
+Jenkins
+"""
+                )
             }
         }
     }
